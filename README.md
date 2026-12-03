@@ -40,12 +40,11 @@ Open Helpdesk is a full-featured, multi-tenant helpdesk system built for teams t
 - **Ticket Followers** — Follow tickets for updates, @mentions auto-add followers with read-only access
 - **Workspaces** — Multi-tenant isolation with custom color palettes and branding
 - **System Email Settings** — Configure SMTP from the Admin UI, no environment variables needed
-- **Outgoing sender** — Send notifications from your own email address via SMTP
+- **Email addresses** — Each address receives by IMAP and replies from itself (its own SMTP account or the workspace server); a default sender covers tickets opened in the portal or the dashboard
 - **Invitations** — Invite team members by email, copy invite link, invitation-only signup for selfhosted
 - **Comments & Mentions** — Mention teammates with autocomplete, timestamps on every comment
 - **Email-to-Ticket (IMAP)** — Customers send an email, a ticket is created. Replies become comments. Universal IMAP polling works with any mail server. Import backlog, poll now, pause/resume controls. Configured entirely from the UI
-- **Platform Mailbox** — System-level IMAP catch-all for multi-workspace email routing, no per-workspace config needed
-- **Mailbox Address Filtering** — Filter inbound emails by exact address, aliases, or catch-all mode
+- **Mailbox Address Filtering** — Take emails sent to the address itself or to its aliases
 - **Email Notifications** — Smart notifications only to ticket stakeholders, configurable per-event
 - **In-App Notifications** — Real-time polling, click to open ticket, mark as read, per-event preferences
 - **Data Migration** — Export and import workspace data between instances with duplicate detection
@@ -60,7 +59,7 @@ Open Helpdesk is a full-featured, multi-tenant helpdesk system built for teams t
 
 | Layer | Technology |
 |-------|-----------|
-| Backend | NestJS, TypeORM, PostgreSQL 18 |
+| Backend | NestJS, TypeORM, PostgreSQL 19 |
 | Frontend | React 19, Vite, Tailwind CSS 4 |
 | Storage | Filesystem (default) or S3-compatible (AWS, MinIO, Hetzner) |
 | Email | Resend / SMTP / Postmark |
@@ -93,6 +92,22 @@ That's it. Open [localhost](http://localhost) for the app, API runs on port 3000
 
 Default admin: `admin@admin.com` / `admin1234` — change these in `.env` before going to production.
 
+#### Updating (Docker)
+
+```bash
+git pull
+docker compose pull
+docker compose up -d
+```
+
+The database runs on PostgreSQL 19. Each PostgreSQL version keeps its data apart, so an install that started on an older one (17 or 18) has to move its database once: until then the `postgres` service does not start and its log says so, and nothing runs on an empty database. Move it with:
+
+```bash
+bash upgrade-postgres.sh
+```
+
+It stops the install, dumps the database into `backups/`, loads it into PostgreSQL 19, checks that every table has the same rows and starts everything again. The old data stays in the volume as a backup until you remove it; the script prints the command for that.
+
 ### Option 3: Manual Deployment (without Docker)
 
 Run without Docker on bare metal. No MinIO needed, attachments are stored on disk.
@@ -122,6 +137,8 @@ bash update.sh --experimental   # latest development work, before it is released
 ```
 
 The experimental channel follows the development branch and may break. Joining it offers to back up the database first (in `/opt/open-helpdesk/backups/`; off unless you say yes), and the install stays on it until `--release` or `--version`. Going back warns when the database has changes the release does not know: restoring a backup from before is then the safe way back. If the server cannot verify GitLab's certificate (an internal network with its own proxy, for instance), `--experimental --insecure` skips that check for GitLab only; it is never remembered, so pass it every time, and only on a network you trust.
+
+From 1.41.0 on, mailbox and SMTP passwords and webhook secrets are saved encrypted, and the first start encrypts those saved before. An older version cannot read them: going back to a version before 1.41.0 means restoring a database backup from before the update, or typing those passwords again.
 
 #### Manual step-by-step
 
@@ -277,7 +294,7 @@ All settings are in `.env`. The defaults work out of the box for local use. For 
 | `API_TOKEN_EXCHANGE_EXPIRATION` | Lifetime of tokens the API token exchange issues to integrations (default: `1d`; formerly `JWT_EXPIRATION`, still read) |
 | `ADMIN_EMAIL` / `ADMIN_PASSWORD` | Initial admin credentials |
 | `ALLOW_PRIVATE_NETWORK_URLS` | Set to `false` when workspaces you do not trust use the installation: webhooks and a workspace's own Matrix server may then not point at the private network, so nobody can make the server call your internal network through them. Leave it empty (default) when your Matrix server or webhooks live there. The installation's own settings are never limited |
-| `SECRETS_ENCRYPTION_KEY` | Key for the secrets kept for other services, such as Matrix bot tokens (optional). Without it the key is derived from `JWT_SECRET`, and changing `JWT_SECRET` means connecting the bots again |
+| `SECRETS_ENCRYPTION_KEY` | Key for the secrets kept for other services: mailbox and SMTP passwords, webhook secrets and Matrix bot tokens (optional). Without it the key is derived from `JWT_SECRET`, and changing `JWT_SECRET` means typing those passwords and connecting the bots again. Set it to your current `JWT_SECRET` value to keep what is saved readable and be free to change `JWT_SECRET` later |
 | `DB_PASSWORD` | Database password |
 | `EMAIL_PROVIDER` | Email provider: `resend`, `smtp`, or `postmark` |
 | `EMAIL_API_KEY` | API key for Resend (if using Resend provider) |
@@ -287,7 +304,6 @@ All settings are in `.env`. The defaults work out of the box for local use. For 
 | `VITE_API_URL` | Backend URL the client connects to |
 | `VITE_APP_NAME` | App name shown in the UI (default: `Open`) |
 | `VITE_APP_SUBTITLE` | Subtitle shown below the name (default: `Helpdesk`) |
-| `SUPPORT_EMAIL_DOMAIN` | Domain for auto-generated workspace email addresses (only for Platform Mailbox, see below) |
 
 See [`.env.example`](.env.example) for all available options.
 
@@ -296,13 +312,13 @@ See [`.env.example`](.env.example) for all available options.
 Let your customers create tickets by sending an email. Works with any mail server via IMAP polling — no webhooks or special server configuration needed.
 
 1. Create a dedicated email account (e.g. `support@yourcompany.com`) with any provider (Gmail, Outlook, your own mail server)
-2. Go to **Workspace Settings → Email → Incoming mailboxes → Connect Mailbox** and enter the IMAP credentials
+2. Go to **Workspace Settings → Email → Email addresses → Add address** and enter the IMAP credentials
 3. Send a test email to that address — a ticket should appear in your dashboard
 
 Everything is configured from the UI. No environment variables needed.
 
 **Features per mailbox:**
-- **Address filtering** — Process only emails sent to the mailbox address, include aliases, or accept all (catch-all)
+- **Address filtering** — Process only emails sent to the mailbox address, or to it and its aliases
 - **Encryption** — TLS (validate certificate), TLS (allow self-signed), or None
 - **Auto-reply** — Toggle automatic confirmation emails when tickets are created from inbound email
 - **Pause / Resume** — Temporarily stop polling without deleting the mailbox
@@ -313,58 +329,6 @@ Everything is configured from the UI. No environment variables needed.
 > **How replies work:** When a ticket is created from email, the system adds threading headers so the customer can reply directly to the notification email and their reply becomes a comment on the ticket.
 
 ---
-
-### Platform Mailbox (advanced, optional)
-
-> **Most users don't need this.** This is for operators who run their own mail server and want to route emails from multiple workspaces through a single IMAP account. If you just need email-to-ticket for one workspace, use the standard mailbox setup above.
-
-The Platform Mailbox is a system-level IMAP catch-all that automatically routes emails to the correct workspace based on the recipient address. Instead of configuring IMAP per workspace, you configure one mailbox in **System Settings → Email → Email Receiving** and every workspace gets an email address automatically.
-
-**How it works:**
-
-1. You operate a mail server (Stalwart, Postfix, Dovecot, etc.) with a **catch-all** configured — all emails to `*@support.yourdomain.com` land in one IMAP mailbox
-2. You configure the Platform Mailbox in **Admin → Settings** pointing to that IMAP account
-3. When a workspace is created, it gets an address like `{workspace-slug}@support.yourdomain.com`
-4. The poller reads all emails from the catch-all, checks the `To`/`CC` headers, and routes each email to the correct workspace
-
-**Requirements:**
-
-- A mail server you control with catch-all enabled for the support domain
-- `SUPPORT_EMAIL_DOMAIN` environment variable set to the support domain (e.g. `support.yourdomain.com`), OR the domain is derived automatically from the Platform Mailbox address
-- DNS: MX record for the support domain pointing to your mail server
-
-**Mail server catch-all setup (examples):**
-
-<details>
-<summary>Stalwart</summary>
-
-In Stalwart Admin UI → Settings → Listeners → RCPT stage, enable catch-all for the domain. All emails to `*@support.yourdomain.com` will be delivered to the configured account.
-
-</details>
-
-<details>
-<summary>Postfix</summary>
-
-Add to `/etc/postfix/virtual`:
-```
-@support.yourdomain.com   catchall-user@yourdomain.com
-```
-Then run `postmap /etc/postfix/virtual` and `systemctl reload postfix`.
-
-</details>
-
-<details>
-<summary>Dovecot + any MTA</summary>
-
-Configure your MTA to accept all addresses for the domain and deliver to a single Dovecot mailbox. The specific steps depend on your MTA (Postfix, Exim, etc.).
-
-</details>
-
-**Workspace admin controls:**
-
-- Each workspace admin can **disable** the platform mailbox for their workspace (the toggle in Workspace Settings → Email → Incoming mailboxes)
-- Disabling only stops tickets from being created via the platform catch-all — their own IMAP mailboxes continue working independently
-- If the system admin pauses the Platform Mailbox, all workspaces see it as "paused" and the toggle is disabled
 
 ### HTTPS / Reverse Proxy
 

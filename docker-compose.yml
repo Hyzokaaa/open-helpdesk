@@ -1,7 +1,22 @@
 services:
   postgres:
-    image: postgres:18-alpine
+    image: postgres:19-alpine
     restart: unless-stopped
+    # Each PostgreSQL version keeps its data in its own folder of the volume, and the image does not
+    # start on an older version's data: this says which script moves it to the new one
+    entrypoint:
+      - sh
+      - -c
+      - |
+        if [ ! -s "$$PGDATA/PG_VERSION" ]; then
+          for f in /var/lib/postgresql/PG_VERSION /var/lib/postgresql/*/docker/PG_VERSION; do
+            if [ -s "$$f" ]; then
+              echo "This volume holds the database of PostgreSQL $$(cat "$$f"). Run upgrade-postgres.sh (next to docker-compose.yml) to move it to PostgreSQL $$PG_MAJOR."
+              exit 1
+            fi
+          done
+        fi
+        exec docker-entrypoint.sh postgres
     environment:
       POSTGRES_DB: ${DB_NAME:-open_helpdesk}
       POSTGRES_USER: ${DB_USER:-postgres}
@@ -80,7 +95,6 @@ services:
       SMTP_USER: ${SMTP_USER:-}
       SMTP_PASS: ${SMTP_PASS:-}
       EMAIL_FROM: ${EMAIL_FROM:-Open Helpdesk <noreply@example.com>}
-      SUPPORT_EMAIL_DOMAIN: ${SUPPORT_EMAIL_DOMAIN:-}
       S3_ENDPOINT: http://minio:9000
       S3_BUCKET: ${S3_BUCKET:-helpdesk-attachments}
       S3_REGION: ${S3_REGION:-us-east-1}

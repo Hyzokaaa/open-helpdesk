@@ -1,0 +1,4 @@
+# Local settings and secrets
+.env
+# Database dumps made by upgrade-postgres.sh
+backups/
