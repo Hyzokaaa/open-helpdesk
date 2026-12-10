@@ -26,7 +26,7 @@ Open Helpdesk is a full-featured, multi-tenant helpdesk system built for teams t
 - **Kanban Board** — Drag-and-drop board view with custom ordering per column
 - **Transfer Requests** — Agents request ticket transfers, recipients accept or reject
 - **Knowledge Base** — Help articles organized by category, public portal with search (or private, for the team only), WYSIWYG editor
-- **AI Writing Assistant** — Improve and translate ticket descriptions with any OpenAI-compatible API
+- **AI Writing Assistant** — Improve and translate replies with Claude, OpenAI, Gemini, Groq, Mistral, OpenRouter, Ollama or any OpenAI-compatible API, set in Administration
 - **Reports & CSAT** — Resolution metrics, agent performance, charts, and customer satisfaction surveys
 - **SLA Tracking** — Response and resolution time targets per priority with automatic breach detection
 - **Canned Responses** — Predefined replies with "/" quick inserter for faster agent responses
@@ -137,6 +137,17 @@ bash update.sh --experimental   # latest development work, before it is released
 ```
 
 The experimental channel follows the development branch and may break. Joining it offers to back up the database first (in `/opt/open-helpdesk/backups/`; off unless you say yes), and the install stays on it until `--release` or `--version`. Going back warns when the database has changes the release does not know: restoring a backup from before is then the safe way back. If the server cannot verify GitLab's certificate (an internal network with its own proxy, for instance), `--experimental --insecure` skips that check for GitLab only; it is never remembered, so pass it every time, and only on a network you trust.
+
+An install on the experimental channel can also update itself, as soon as new work lands on the development branch:
+
+```bash
+sudo bash autoupdate.sh --install      # check every 5 minutes (a systemd timer)
+sudo bash /opt/open-helpdesk/.autoupdate/autoupdate.sh --pause    # hold updates (a demo, say); --resume lets them go on
+sudo bash /opt/open-helpdesk/.autoupdate/autoupdate.sh --status   # what is deployed, what failed, what happened lately
+sudo bash /opt/open-helpdesk/.autoupdate/autoupdate.sh --uninstall
+```
+
+New commits go out once the branch has been still for 10 minutes, so work pushed in several commits arrives together. Each one is built in a copy of its own first: if it does not build, nothing changes. Before migrations the database is copied to `/opt/open-helpdesk/backups/` (the last 5 copies are kept). If the backend does not answer `/health` after the update, the previous version comes back by itself, and a commit that failed is not tried again: the next one is. `journalctl -u openhelpdesk-backend-autoupdate` shows every step.
 
 From 1.41.0 on, mailbox and SMTP passwords and webhook secrets are saved encrypted, and the first start encrypts those saved before. An older version cannot read them: going back to a version before 1.41.0 means restoring a database backup from before the update, or typing those passwords again.
 

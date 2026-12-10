@@ -154,6 +154,31 @@ migrations_in_ref() {
     | sed -n 's#.*/\([0-9]\{13\}\)-.*#\1#p' | sort -u
 }
 
+# The version a commit carries, as its build reports it (the components' scripts/build-version):
+# the release on a release tag, else development work towards the next minor after the newest
+# release tag behind it: 1.43.0-dev.48+5116502 is 48 commits after v1.42.0
+version_at() {
+  local dir=$1 ref=${2:-HEAD} latest commits major minor
+  latest=$(git -C "$dir" tag --merged "$ref" --list 'v*' 2>/dev/null | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1)
+  if [ -z "$latest" ]; then
+    git -C "$dir" show "$ref:package.json" 2>/dev/null | node -p "JSON.parse(require('fs').readFileSync(0,'utf-8')).version" 2>/dev/null || echo "unknown"
+    return
+  fi
+  commits=$(git -C "$dir" rev-list --count "$latest..$ref" 2>/dev/null || echo 0)
+  if [ "$commits" = "0" ]; then echo "${latest#v}"; return; fi
+  IFS=. read -r major minor _ <<< "${latest#v}"
+  echo "$major.$((minor + 1)).0-dev.$commits+$(git -C "$dir" rev-parse --short=7 "$ref")"
+}
+
+# The titles of the commits between two refs, and where to read them in full on GitLab
+show_new_commits() {
+  local dir=$1 repo=$2 from=$3 to=$4 total
+  total=$(git -C "$dir" rev-list --count "$from..$to" 2>/dev/null || echo 0)
+  git -C "$dir" log --no-merges --format='                 %h %s' "$from..$to" 2>/dev/null | head -15
+  [ "$total" -gt 15 ] && echo "                 ... and $((total - 15)) more"
+  [ "$EXPERIMENTAL" = "true" ] && echo "                 $GITLAB_CORE/$repo/-/compare/$(git -C "$dir" rev-parse --short "$from")...$(git -C "$dir" rev-parse --short "$to")"
+}
+
 # ── Validate repos ──
 
 BACKEND_DIR="$INSTALL_DIR/backend"
@@ -186,8 +211,8 @@ fi
 CHANNEL=$(current_channel)
 
 echo "  Current:"
-[ "$HAS_BACKEND" = "true" ] && echo "    Backend:   v$BACKEND_CURRENT ($(git -C "$BACKEND_DIR" rev-parse --short HEAD 2>/dev/null))"
-[ "$HAS_CLIENT" = "true" ] && echo "    Client:    v$CLIENT_CURRENT ($(git -C "$CLIENT_DIR" rev-parse --short HEAD 2>/dev/null))"
+[ "$HAS_BACKEND" = "true" ] && echo "    Backend:   v$(version_at "$BACKEND_DIR") ($(git -C "$BACKEND_DIR" rev-parse --short HEAD 2>/dev/null))"
+[ "$HAS_CLIENT" = "true" ] && echo "    Client:    v$(version_at "$CLIENT_DIR") ($(git -C "$CLIENT_DIR" rev-parse --short HEAD 2>/dev/null))"
 [ "$CHANNEL" = "experimental" ] && echo "    Channel:   experimental (GitLab dev)"
 echo ""
 
@@ -381,7 +406,11 @@ case "$MODE" in
       # --insecure touches only this fetch from GitLab; GitHub, releases and npm still check certificates
       local tls=()
       [ "$INSECURE" = "true" ] && tls=(-c http.sslVerify=false)
-      if ! output=$(sudo git "${tls[@]}" -C "$dir" fetch "$REMOTE" "+refs/heads/$ARG_BRANCH:refs/remotes/$REMOTE/$ARG_BRANCH" --quiet 2>&1) \
+      # On the experimental channel, GitLab's release tags too, over any GitHub tag of the same name
+      # (GitHub gets its own commit per release): the development version counts from them
+      local refspecs=("+refs/heads/$ARG_BRANCH:refs/remotes/$REMOTE/$ARG_BRANCH")
+      [ "$EXPERIMENTAL" = "true" ] && refspecs+=("+refs/tags/v*:refs/tags/v*")
+      if ! output=$(sudo git "${tls[@]}" -C "$dir" fetch "$REMOTE" "${refspecs[@]}" --quiet 2>&1) \
         || ! git -C "$dir" rev-parse --verify --quiet "$REMOTE/$ARG_BRANCH" > /dev/null; then
         echo ""
         echo "  [ERROR] Could not fetch '$ARG_BRANCH' for the $name from $(git -C "$dir" remote get-url "$REMOTE" 2>/dev/null || echo "$REMOTE")"
@@ -398,28 +427,30 @@ case "$MODE" in
     [ "$HAS_CLIENT" = "true" ] && fetch_branch "$CLIENT_DIR" "client"
 
     if [ "$HAS_BACKEND" = "true" ]; then
-      BACKEND_BRANCH_VERSION=$(git -C "$BACKEND_DIR" show "$REMOTE/$ARG_BRANCH:package.json" 2>/dev/null | node -p "JSON.parse(require('fs').readFileSync('/dev/stdin','utf-8')).version" 2>/dev/null || echo "unknown")
+      BACKEND_BRANCH_VERSION=$(version_at "$BACKEND_DIR" "$REMOTE/$ARG_BRANCH")
       BACKEND_LOCAL_COMMIT=$(git -C "$BACKEND_DIR" rev-parse --short HEAD 2>/dev/null)
       BACKEND_REMOTE_COMMIT=$(git -C "$BACKEND_DIR" rev-parse --short "$REMOTE/$ARG_BRANCH" 2>/dev/null || echo "unknown")
       if [ "$BACKEND_LOCAL_COMMIT" != "$BACKEND_REMOTE_COMMIT" ]; then
         BACKEND_COMMIT_COUNT=$(git -C "$BACKEND_DIR" log --oneline "$BACKEND_LOCAL_COMMIT..$BACKEND_REMOTE_COMMIT" 2>/dev/null | wc -l | tr -d ' ')
-        echo "    Backend:   v$BACKEND_CURRENT → v$BACKEND_BRANCH_VERSION  ($BACKEND_COMMIT_COUNT new commit(s))"
+        echo "    Backend:   v$(version_at "$BACKEND_DIR") → v$BACKEND_BRANCH_VERSION  ($BACKEND_COMMIT_COUNT new commit(s))"
+        show_new_commits "$BACKEND_DIR" backend "$BACKEND_LOCAL_COMMIT" "$BACKEND_REMOTE_COMMIT"
         BRANCH_HAS_CHANGES=true
       else
-        echo "    Backend:   v$BACKEND_CURRENT  (up to date)"
+        echo "    Backend:   v$(version_at "$BACKEND_DIR")  (up to date)"
       fi
     fi
 
     if [ "$HAS_CLIENT" = "true" ]; then
-      CLIENT_BRANCH_VERSION=$(git -C "$CLIENT_DIR" show "$REMOTE/$ARG_BRANCH:package.json" 2>/dev/null | node -p "JSON.parse(require('fs').readFileSync('/dev/stdin','utf-8')).version" 2>/dev/null || echo "unknown")
+      CLIENT_BRANCH_VERSION=$(version_at "$CLIENT_DIR" "$REMOTE/$ARG_BRANCH")
       CLIENT_LOCAL_COMMIT=$(git -C "$CLIENT_DIR" rev-parse --short HEAD 2>/dev/null)
       CLIENT_REMOTE_COMMIT=$(git -C "$CLIENT_DIR" rev-parse --short "$REMOTE/$ARG_BRANCH" 2>/dev/null || echo "unknown")
       if [ "$CLIENT_LOCAL_COMMIT" != "$CLIENT_REMOTE_COMMIT" ]; then
         CLIENT_COMMIT_COUNT=$(git -C "$CLIENT_DIR" log --oneline "$CLIENT_LOCAL_COMMIT..$CLIENT_REMOTE_COMMIT" 2>/dev/null | wc -l | tr -d ' ')
-        echo "    Client:    v$CLIENT_CURRENT → v$CLIENT_BRANCH_VERSION  ($CLIENT_COMMIT_COUNT new commit(s))"
+        echo "    Client:    v$(version_at "$CLIENT_DIR") → v$CLIENT_BRANCH_VERSION  ($CLIENT_COMMIT_COUNT new commit(s))"
+        show_new_commits "$CLIENT_DIR" client "$CLIENT_LOCAL_COMMIT" "$CLIENT_REMOTE_COMMIT"
         BRANCH_HAS_CHANGES=true
       else
-        echo "    Client:    v$CLIENT_CURRENT  (up to date)"
+        echo "    Client:    v$(version_at "$CLIENT_DIR")  (up to date)"
       fi
     fi
 
@@ -571,7 +602,7 @@ if [ "$HAS_BACKEND" = "true" ]; then
     echo "Building..."
     sudo npm run build 2>&1 | tail -1
     sudo systemctl restart "$SERVICE_NAME"
-    BACKEND_NEW=$(read_pkg_version "$BACKEND_DIR")
+    BACKEND_NEW=$(version_at "$BACKEND_DIR")
     echo "[OK] Backend updated to v$BACKEND_NEW ($ARG_BRANCH)"
     echo ""
   fi
@@ -608,7 +639,7 @@ if [ "$HAS_CLIENT" = "true" ]; then
     sudo npm run build 2>&1 | tail -1
     sudo rm -rf "$WEB_ROOT"/*
     sudo cp -r "$CLIENT_DIR/dist/"* "$WEB_ROOT/"
-    CLIENT_NEW=$(read_pkg_version "$CLIENT_DIR")
+    CLIENT_NEW=$(version_at "$CLIENT_DIR")
     echo "[OK] Client updated to v$CLIENT_NEW ($ARG_BRANCH)"
     echo ""
   fi
@@ -653,8 +684,8 @@ echo "  ║  Product:  v$RELEASE_PRODUCT"
 [ "$HAS_BACKEND" = "true" ] && echo "  ║  Backend:  v$TARGET_BACKEND"
 [ "$HAS_CLIENT" = "true" ] && echo "  ║  Client:   v$TARGET_CLIENT"
 else
-[ "$HAS_BACKEND" = "true" ] && echo "  ║  Backend:  v$(read_pkg_version "$BACKEND_DIR") ($ARG_BRANCH, $(git -C "$BACKEND_DIR" rev-parse --short HEAD 2>/dev/null))"
-[ "$HAS_CLIENT" = "true" ] && echo "  ║  Client:   v$(read_pkg_version "$CLIENT_DIR") ($ARG_BRANCH, $(git -C "$CLIENT_DIR" rev-parse --short HEAD 2>/dev/null))"
+[ "$HAS_BACKEND" = "true" ] && echo "  ║  Backend:  v$(version_at "$BACKEND_DIR") ($ARG_BRANCH)"
+[ "$HAS_CLIENT" = "true" ] && echo "  ║  Client:   v$(version_at "$CLIENT_DIR") ($ARG_BRANCH)"
 [ "$EXPERIMENTAL" = "true" ] && echo "  ║  Channel:  experimental (back with --release)"
 fi
 echo "  ╚══════════════════════════════════════╝"
