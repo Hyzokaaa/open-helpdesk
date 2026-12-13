@@ -1,5 +1,13 @@
 [
   {
+    "product": "1.44.0",
+    "date": "2026-12-13",
+    "components": {
+      "backend": "1.44.0",
+      "client": "1.44.0"
+    }
+  },
+  {
     "product": "1.43.0",
     "date": "2026-12-09",
     "components": {

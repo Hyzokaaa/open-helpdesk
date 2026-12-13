@@ -108,6 +108,8 @@ bash upgrade-postgres.sh
 
 It stops the install, dumps the database into `backups/`, loads it into PostgreSQL 19, checks that every table has the same rows and starts everything again. The old data stays in the volume as a backup until you remove it; the script prints the command for that.
 
+When the backend starts on a new version, the installation's administrators are told that it was updated (see [Update notices](#update-notices)).
+
 ### Option 3: Manual Deployment (without Docker)
 
 Run without Docker on bare metal. No MinIO needed, attachments are stored on disk.
@@ -148,6 +150,20 @@ sudo bash /opt/open-helpdesk/.autoupdate/autoupdate.sh --uninstall
 ```
 
 New commits go out once the branch has been still for 10 minutes, so work pushed in several commits arrives together. Each one is built in a copy of its own first: if it does not build, nothing changes. Before migrations the database is copied to `/opt/open-helpdesk/backups/` (the last 5 copies are kept). If the backend does not answer `/health` after the update, the previous version comes back by itself, and a commit that failed is not tried again: the next one is. `journalctl -u openhelpdesk-backend-autoupdate` shows every step.
+
+#### Update notices
+
+The installation's administrators hear of every update by the ways each one chose in their notification settings (email, the app's bell, Matrix through the installation's bot), under *Update started*, *Update finished* and *Update failed*:
+
+| What | `update.sh` | `autoupdate.sh` | Docker, or by hand |
+|---|---|---|---|
+| It starts (the app may not answer for a minute or two) | ✓ | ✓ | — |
+| It is all in | ✓ once the backend answers | ✓ after the client | ✓ when the backend starts on a new version |
+| It failed, and why | ✓ if the script stops halfway | ✓ does not build, database not copied, backend did not start (the previous one is back), web app not put in place | — |
+
+Nothing has to be set. The scripts tell the backend running on the same server, at `POST /system/update-events` on its own port. The backend only takes that from the server itself (not through nginx) and with a token derived from `JWT_SECRET` in the backend's `.env`, which the scripts read. A backend from before 1.44.0 does not know these notices, and the first start of 1.44.0 or later only records its version: the notices begin with the update after that one. When neither the new backend nor the previous one comes back, nobody is there to send the notice: the script's log (`journalctl -u openhelpdesk-backend-autoupdate`) says so.
+
+`autoupdate.sh` is copied when it is installed: to get a newer one (with these notices, say), download it and run `--install` again, as the first time.
 
 From 1.41.0 on, mailbox and SMTP passwords and webhook secrets are saved encrypted, and the first start encrypts those saved before. An older version cannot read them: going back to a version before 1.41.0 means restoring a database backup from before the update, or typing those passwords again.
 
@@ -303,7 +319,7 @@ All settings are in `.env`. The defaults work out of the box for local use. For 
 | `SESSION_TTL_HOURS` / `SESSION_REMEMBER_TTL_DAYS` | How long a sign-in lasts, without and with "Keep me signed in" (default: 24 hours / 30 days). With "Keep me signed in", the session also opens the workspaces' custom domains without asking for the password again |
 | `SESSION_ACCESS_TOKEN_EXPIRATION` | Lifetime of access tokens, renewed silently while a session lasts (default: `15m`) |
 | `API_TOKEN_EXCHANGE_EXPIRATION` | Lifetime of tokens the API token exchange issues to integrations (default: `1d`; formerly `JWT_EXPIRATION`, still read) |
-| `ADMIN_EMAIL` / `ADMIN_PASSWORD` | Initial admin credentials |
+| `ADMIN_EMAIL` / `ADMIN_PASSWORD` | First system administrator: required on the first start, ignored once there is one (change them in the app) |
 | `ALLOW_PRIVATE_NETWORK_URLS` | Set to `false` when workspaces you do not trust use the installation: webhooks and a workspace's own Matrix server may then not point at the private network, so nobody can make the server call your internal network through them. Leave it empty (default) when your Matrix server or webhooks live there. The installation's own settings are never limited |
 | `SECRETS_ENCRYPTION_KEY` | Key for the secrets kept for other services: mailbox and SMTP passwords, webhook secrets and Matrix bot tokens (optional). Without it the key is derived from `JWT_SECRET`, and changing `JWT_SECRET` means typing those passwords and connecting the bots again. Set it to your current `JWT_SECRET` value to keep what is saved readable and be free to change `JWT_SECRET` later |
 | `DB_PASSWORD` | Database password |

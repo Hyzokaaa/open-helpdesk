@@ -16,6 +16,10 @@ set -euo pipefail
 #   bash autoupdate.sh --status              # what is deployed, paused, failed and done lately
 #
 # The same variables as update.sh say where the install lives; --install keeps them for the timer.
+#
+# The installation's admins hear of each deployment by their usual ways (email, the app, Matrix, as
+# each one chose in their notification settings): when it starts, when it is all in, and when it
+# fails and why. The script tells the running backend (see announce_update), so it needs nothing set.
 
 INSTALL_DIR="${INSTALL_DIR:-/opt/open-helpdesk}"
 WEB_ROOT="${WEB_ROOT:-/var/www/openhelpdesk}"
@@ -136,6 +140,27 @@ deploy_client() {
     rsync -a --delete-after "$CLIENT_DIR/dist/" "$WEB_ROOT/"
   else
     rm -rf "${WEB_ROOT:?}"/* && cp -r "$CLIENT_DIR/dist/"* "$WEB_ROOT/"
+  fi
+}
+
+# Tells the installation's admins about this deployment, through the backend running now: an event
+# (started, finished or failed), the version it goes from and to, and for a failure why (build,
+# backup, start, client). The token is derived from the backend's JWT_SECRET, as the backend checks
+# it; it travels in a header read from stdin, so it never shows in the process list. A backend that
+# does not answer, or is too old to know these notices, only leaves a line in the log.
+announce_update() {
+  local event=$1 from=$2 to=$3 failure=${4:-} port request
+  port=$(backend_env PORT)
+  request=$(OH_SECRET="$(backend_env JWT_SECRET)" OH_EVENT="$event" OH_FROM="$from" OH_TO="$to" OH_FAILURE="$failure" node -e '
+    const e = process.env;
+    if (!e.OH_SECRET) process.exit(1);
+    const token = require("crypto").createHmac("sha256", e.OH_SECRET).update("open-helpdesk update notices").digest("hex");
+    const body = { event: e.OH_EVENT, from: e.OH_FROM, to: e.OH_TO, ...(e.OH_FAILURE ? { failure: e.OH_FAILURE } : {}) };
+    process.stdout.write("Authorization: Bearer " + token + "\n" + JSON.stringify(body));
+  ' 2>/dev/null) || { log "[!] The admins could not be told the update $event (no JWT_SECRET in the backend's .env?)."; return 0; }
+  if ! head -1 <<< "$request" | curl -fsS --max-time 20 -o /dev/null -X POST -H @- -H 'Content-Type: application/json' \
+      --data "$(tail -n +2 <<< "$request")" "http://127.0.0.1:${port:-3000}/system/update-events" 2>/dev/null; then
+    log "[!] The admins could not be told the update $event (the backend did not take it)."
   fi
 }
 
@@ -267,7 +292,14 @@ log_new_commits() {
 }
 
 deploy() {
-  local bi=$1 ci=$2 i
+  local bi=$1 ci=$2 i pi from to
+  # The update as the admins read it: the backend's versions (one number for the whole product), or
+  # the client's when only the client changes
+  pi=$ci
+  [ -n "$bi" ] && [ "${tip[$bi]}" != "${cur[$bi]}" ] && pi=$bi
+  from=$(version_at "${dirs[$pi]}" "${cur[$pi]}")
+  to=$(version_at "${dirs[$pi]}" "${tip[$pi]}")
+
   # Every changed repo must build on its own first: if one does not, nothing is touched
   for i in "${!names[@]}"; do
     [ "${tip[$i]}" = "${cur[$i]}" ] && continue
@@ -276,9 +308,12 @@ deploy() {
       mark_failed "${names[$i]}" "${tip[$i]}"
       log "[FAILED] The ${names[$i]} does not build; nothing changed. See $STATE_DIR/${names[$i]}-build.log"
       record "build-failed ${names[$i]} $(describe "${dirs[$i]}" "${tip[$i]}")"
+      announce_update failed "$from" "$to" build
       return 0
     fi
   done
+
+  announce_update started "$from" "$to"
 
   # Backend first: it runs the migrations, and the client it serves must not be newer than it
   if [ -n "$bi" ] && [ "${tip[$bi]}" != "${cur[$bi]}" ]; then
@@ -289,6 +324,7 @@ deploy() {
         mark_failed backend "${tip[$bi]}"
         log "[FAILED] The new backend has migrations and the database could not be copied first; nothing changed."
         record "backup-failed backend $(describe "$BACKEND_DIR" "${tip[$bi]}")"
+        announce_update failed "$from" "$to" backup
         return 0
       fi
       log "Database copied to $backup before $(echo "$pending" | wc -l | tr -d ' ') migration(s)."
@@ -305,7 +341,9 @@ deploy() {
       if deploy_backend "${cur[$bi]}" && wait_healthy; then
         log "The previous backend is back."
         [ -n "$backup" ] && log "Any migration it ran stays in the database; the copy from before them is $backup"
+        announce_update failed "$from" "$to" start
       else
+        # Nobody is left to tell the admins: only this log and the history say so
         log "[ERROR] The previous backend does not come up either: someone must look. See $STATE_DIR/backend-deploy.log"
         record "DOWN backend after going back to $(describe "$BACKEND_DIR" "${cur[$bi]}")"
       fi
@@ -325,12 +363,14 @@ deploy() {
       git_in "$CLIENT_DIR" checkout -B "$LOCAL_BRANCH" "${cur[$ci]}" --quiet || true
       log "[FAILED] The client could not be deployed; the previous one is still served. See $STATE_DIR/client-deploy.log"
       record "failed client $(describe "$CLIENT_DIR" "${tip[$ci]}")"
+      announce_update failed "$from" "$to" client
       return 0
     fi
   fi
 
   rm -f "$STATE_DIR/seen"
   log "[OK] Deployed."
+  announce_update finished "$from" "$to"
 }
 
 # ── Commands ──

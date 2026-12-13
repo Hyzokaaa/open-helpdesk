@@ -137,9 +137,13 @@ echo ""
 read -p "  Admin email [admin@${SERVER_NAME}]: " ADMIN_EMAIL
 ADMIN_EMAIL=${ADMIN_EMAIL:-admin@${SERVER_NAME}}
 
-read -sp "  Admin password [admin1234]: " ADMIN_PASSWORD
-ADMIN_PASSWORD=${ADMIN_PASSWORD:-admin1234}
-echo ""
+# No default: the backend will not create the first administrator without one
+while true; do
+  read -sp "  Admin password (at least 8 characters): " ADMIN_PASSWORD
+  echo ""
+  [ ${#ADMIN_PASSWORD} -ge 8 ] && break
+  echo "  It needs at least 8 characters."
+done
 
 read -p "  App name [Open Helpdesk]: " APP_NAME
 APP_NAME=${APP_NAME:-Open Helpdesk}

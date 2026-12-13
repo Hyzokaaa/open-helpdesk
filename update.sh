@@ -16,6 +16,10 @@ set -e
 #
 # The experimental channel is remembered: once on it, a plain update stays on it until
 # --release or --version brings the install back to a stable release.
+#
+# The installation's admins hear of the update by their usual ways (email, the app, Matrix, as each
+# one chose in their notification settings): when it starts, when the backend answers on the new
+# version, and when it stops halfway. Nothing to set: see announce_update.
 
 INSTALL_DIR="${INSTALL_DIR:-/opt/open-helpdesk}"
 WEB_ROOT="${WEB_ROOT:-/var/www/openhelpdesk}"
@@ -121,6 +125,47 @@ ensure_gitlab_remote() {
 # A DB_* value from the backend's .env
 db_env() {
   sudo grep -E "^$1=" "$BACKEND_DIR/.env" 2>/dev/null | head -1 | cut -d= -f2- | sed -e 's/^["'\'']//' -e 's/["'\'']$//'
+}
+
+# Tells the installation's admins about this update, through the backend running now: an event
+# (started, finished or failed), the version it goes from and to, and for a failure why (build,
+# client). The token is derived from the backend's JWT_SECRET, as the backend checks it; it travels
+# in a header read from stdin, so it never shows in the process list. Never stops the update.
+announce_update() {
+  local event=$1 from=$2 to=$3 failure=${4:-} port request
+  [ -n "$from" ] && [ -n "$to" ] && [ "$from" != "$to" ] || return 0
+  port=$(db_env PORT)
+  request=$(OH_SECRET="$(db_env JWT_SECRET)" OH_EVENT="$event" OH_FROM="$from" OH_TO="$to" OH_FAILURE="$failure" node -e '
+    const e = process.env;
+    if (!e.OH_SECRET) process.exit(1);
+    const token = require("crypto").createHmac("sha256", e.OH_SECRET).update("open-helpdesk update notices").digest("hex");
+    const body = { event: e.OH_EVENT, from: e.OH_FROM, to: e.OH_TO, ...(e.OH_FAILURE ? { failure: e.OH_FAILURE } : {}) };
+    process.stdout.write("Authorization: Bearer " + token + "\n" + JSON.stringify(body));
+  ' 2>/dev/null) || return 0
+  head -1 <<< "$request" | curl -fsS --max-time 20 -o /dev/null -X POST -H @- -H 'Content-Type: application/json' \
+    --data "$(tail -n +2 <<< "$request")" "http://127.0.0.1:${port:-3000}/system/update-events" 2>/dev/null \
+    || echo "  [!] The admins could not be told the update $event (the backend did not take it)."
+}
+
+# Runs a step showing only its last line, and fails when the step fails: a pipe to tail would hide
+# a failed build, and the update would go on to restart onto it
+quiet() {
+  local out status=0
+  out=$("$@" 2>&1) || status=$?
+  printf '%s\n' "$out" | tail -1
+  return $status
+}
+
+# The backend answers once it has run its migrations and listens
+wait_backend() {
+  local port waited=0
+  port=$(db_env PORT)
+  while [ "$waited" -lt 180 ]; do
+    curl -sf --max-time 5 "http://127.0.0.1:${port:-3000}/health" > /dev/null 2>&1 && return 0
+    sleep 5
+    waited=$((waited + 5))
+  done
+  return 1
 }
 
 # Runs psql or pg_dump against the install's database
@@ -573,6 +618,21 @@ if [ "$UPDATE_METHOD" = "tag" ] && [ "$CHANNEL" = "experimental" ] && [ "$HAS_BA
   fi
 fi
 
+# ── Telling the admins: it starts; if it stops halfway, where ──
+# The backend's versions name the update (one number for the whole product). An install without the
+# backend here has nobody to tell them
+
+UPDATE_FROM=""
+UPDATE_TO=""
+if [ "$HAS_BACKEND" = "true" ]; then
+  UPDATE_FROM=$(version_at "$BACKEND_DIR" HEAD)
+  if [ "$UPDATE_METHOD" = "tag" ]; then UPDATE_TO="$TARGET_BACKEND"; else UPDATE_TO=$(version_at "$BACKEND_DIR" "$REMOTE/$ARG_BRANCH"); fi
+fi
+UPDATE_STAGE="build"
+UPDATE_DONE=false
+announce_update started "$UPDATE_FROM" "$UPDATE_TO"
+trap '[ "$UPDATE_DONE" = true ] || announce_update failed "$UPDATE_FROM" "$UPDATE_TO" "$UPDATE_STAGE"' EXIT
+
 # ── Update backend ──
 
 if [ "$HAS_BACKEND" = "true" ]; then
@@ -585,10 +645,11 @@ if [ "$HAS_BACKEND" = "true" ]; then
       sudo git checkout -- package-lock.json 2>/dev/null || true
       sudo git checkout "v$TARGET_BACKEND" --quiet
       echo "Installing dependencies..."
-      sudo npm install --production=false 2>&1 | tail -1
+      quiet sudo npm install --production=false
       echo "Building..."
-      sudo npm run build 2>&1 | tail -1
+      quiet sudo npm run build
       sudo systemctl restart "$SERVICE_NAME"
+      UPDATE_STAGE="client"
       echo "[OK] Backend updated to v$TARGET_BACKEND"
       echo ""
     fi
@@ -598,10 +659,11 @@ if [ "$HAS_BACKEND" = "true" ]; then
     sudo git checkout -- package-lock.json 2>/dev/null || true
     sudo git checkout -B "$LOCAL_BRANCH" "$REMOTE/$ARG_BRANCH" --quiet
     echo "Installing dependencies..."
-    sudo npm install --production=false 2>&1 | tail -1
+    quiet sudo npm install --production=false
     echo "Building..."
-    sudo npm run build 2>&1 | tail -1
+    quiet sudo npm run build
     sudo systemctl restart "$SERVICE_NAME"
+    UPDATE_STAGE="client"
     BACKEND_NEW=$(version_at "$BACKEND_DIR")
     echo "[OK] Backend updated to v$BACKEND_NEW ($ARG_BRANCH)"
     echo ""
@@ -620,9 +682,9 @@ if [ "$HAS_CLIENT" = "true" ]; then
       sudo git checkout -- package-lock.json 2>/dev/null || true
       sudo git checkout "v$TARGET_CLIENT" --quiet
       echo "Installing dependencies..."
-      sudo npm install 2>&1 | tail -1
+      quiet sudo npm install
       echo "Building..."
-      sudo npm run build 2>&1 | tail -1
+      quiet sudo npm run build
       sudo rm -rf "$WEB_ROOT"/*
       sudo cp -r "$CLIENT_DIR/dist/"* "$WEB_ROOT/"
       echo "[OK] Client updated to v$TARGET_CLIENT"
@@ -634,13 +696,25 @@ if [ "$HAS_CLIENT" = "true" ]; then
     sudo git checkout -- package-lock.json 2>/dev/null || true
     sudo git checkout -B "$LOCAL_BRANCH" "$REMOTE/$ARG_BRANCH" --quiet
     echo "Installing dependencies..."
-    sudo npm install 2>&1 | tail -1
+    quiet sudo npm install
     echo "Building..."
-    sudo npm run build 2>&1 | tail -1
+    quiet sudo npm run build
     sudo rm -rf "$WEB_ROOT"/*
     sudo cp -r "$CLIENT_DIR/dist/"* "$WEB_ROOT/"
     CLIENT_NEW=$(version_at "$CLIENT_DIR")
     echo "[OK] Client updated to v$CLIENT_NEW ($ARG_BRANCH)"
+    echo ""
+  fi
+fi
+
+# ── Telling the admins it is all in, once the backend answers on the new version ──
+
+UPDATE_DONE=true
+if [ "$HAS_BACKEND" = "true" ] && [ "$UPDATE_FROM" != "$UPDATE_TO" ]; then
+  if wait_backend; then
+    announce_update finished "$UPDATE_FROM" "$UPDATE_TO"
+  else
+    echo "  [!] The backend does not answer on port $(db_env PORT): see journalctl -u $SERVICE_NAME"
     echo ""
   fi
 fi
