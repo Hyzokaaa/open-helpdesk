@@ -12,22 +12,23 @@
 
 ## What is Open Helpdesk?
 
-Open Helpdesk is a full-featured, multi-tenant helpdesk system built for teams that want powerful support tools without the complexity of enterprise solutions.
+Open Helpdesk is a full-featured, multi-tenant helpdesk system for people who support more than one client: each client gets its own space (portal, mailboxes, branding), and your agents work from one queue across all of them.
 
 **Why Open Helpdesk?**
 - **Simple** — clean, modern interface anyone understands in minutes
 - **Open** — self-host with full control, or use our managed cloud
-- **Complete** — all the features your team needs, ready out of the box
-- **Affordable** — generous free tier, transparent pricing, no per-agent surprises
+- **Complete** — all the features your agents need, ready out of the box
+- **Fairly priced** — one price per agent with every feature included in the cloud, and free on your own servers
 
 ## Features
 
 - **Ticket Management** — Full lifecycle: create, assign, pick up, transfer, resolve, discard. Priority, categories, custom fields
+- **Teams** — Named groups of agents (Level 2, Out of hours…) that can belong to departments. A ticket can be assigned to several agents and teams at once, with collaborators who read and write its internal notes, team mentions, and statistics per team
 - **Kanban Board** — Drag-and-drop board view with custom ordering per column
 - **Transfer Requests** — Agents request ticket transfers, recipients accept or reject
-- **Knowledge Base** — Help articles organized by category, public portal with search (or private, for the team only), WYSIWYG editor
+- **Knowledge Base** — Help articles organized by category, public portal with search (or private, for agents only), WYSIWYG editor
 - **AI Writing Assistant** — Improve and translate replies with Claude, OpenAI, Gemini, Groq, Mistral, OpenRouter, Ollama or any OpenAI-compatible API, set in Administration
-- **Reports & CSAT** — Resolution metrics, agent performance, charts, and customer satisfaction surveys
+- **Reports & CSAT** — Key figures with how they moved against the previous period, tickets per day, breakdowns by status and satisfaction, lists by category, priority, organization, agent and team, statistics pages per agent and per team, and customer satisfaction surveys
 - **SLA Tracking** — Response and resolution time targets per priority with automatic breach detection
 - **Canned Responses** — Predefined replies with "/" quick inserter for faster agent responses
 - **Custom Fields** — 6 field types (text, number, select, multi-select, date, checkbox) per workspace
@@ -41,8 +42,8 @@ Open Helpdesk is a full-featured, multi-tenant helpdesk system built for teams t
 - **Workspaces** — Multi-tenant isolation with custom color palettes and branding
 - **System Email Settings** — Configure SMTP from the Admin UI, no environment variables needed
 - **Email addresses** — Each address receives by IMAP and replies from itself (its own SMTP account or the workspace server); a default sender covers tickets opened in the portal or the dashboard
-- **Invitations** — Invite team members by email, copy invite link, invitation-only signup for selfhosted
-- **Comments & Mentions** — Mention teammates with autocomplete, timestamps on every comment
+- **Invitations** — Invite agents by email, copy invite link, invitation-only signup for selfhosted
+- **Comments & Mentions** — Mention agents and teams with autocomplete, timestamps on every comment
 - **Email-to-Ticket (IMAP)** — Customers send an email, a ticket is created. Replies become comments. Universal IMAP polling works with any mail server. Import backlog, poll now, pause/resume controls. Configured entirely from the UI
 - **Mailbox Address Filtering** — Take emails sent to the address itself or to its aliases
 - **Email Notifications** — Smart notifications only to ticket stakeholders, configurable per-event
@@ -53,7 +54,17 @@ Open Helpdesk is a full-featured, multi-tenant helpdesk system built for teams t
 - **SSO / Token Exchange** — Embed Open Helpdesk in your product with single API call authentication
 - **Google Sign-In** — One-click OAuth login with multi-frontend redirect support
 - **Dark Mode** — 5 theme options: System, Light, Light Border, Dark, Dark Deep
-- **i18n** — Full English and Spanish translations, including email templates
+- **i18n** — Full English, British English and Spanish translations, including email templates
+
+## Screenshots
+
+![The ticket queue of an IT provider, with tickets from several clients, their status and the agents and teams that have them](screenshots/queue.png)
+
+![A ticket with the customer's replies and the agents' internal notes](screenshots/ticket.png)
+
+![Reports: key figures with how they moved against the previous period, and tickets created and resolved per day](screenshots/reports-page.png)
+
+*The data shown is a fictional provider, "Harbour IT".*
 
 ## Tech Stack
 
@@ -77,7 +88,7 @@ Open Helpdesk is a full-featured, multi-tenant helpdesk system built for teams t
 
 ### Option 1: Managed Cloud
 
-Sign up at [openhelpdesk.dev](https://openhelpdesk.dev) and get a free workspace in 30 seconds. No credit card required.
+Sign up at [openhelpdesk.dev](https://openhelpdesk.dev) and try it free for 7 days with every feature, no card required. After that it is £10 per agent per month plus VAT (or £100 a year; $13 in the United States and other dollar countries, €12 in the euro area), every feature included, with unlimited workspaces, tickets and customers.
 
 ### Option 2: Self-Hosting
 
