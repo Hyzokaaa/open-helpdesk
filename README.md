@@ -18,7 +18,7 @@ Open Helpdesk is a full-featured, multi-tenant helpdesk system for people who su
 - **Simple** — clean, modern interface anyone understands in minutes
 - **Open** — self-host with full control, or use our managed cloud
 - **Complete** — all the features your agents need, ready out of the box
-- **Fairly priced** — one price per agent with every feature included in the cloud, and free on your own servers
+- **Fairly priced** — in the cloud you pay per agent in each workspace, with Professional as an optional extra for the workspaces that need it; on your own servers it is free and complete
 
 ## Features
 
@@ -88,9 +88,24 @@ Open Helpdesk is a full-featured, multi-tenant helpdesk system for people who su
 
 ### Option 1: Managed Cloud
 
-Sign up at [openhelpdesk.dev](https://openhelpdesk.dev) and try it free for 7 days with every feature, no card required. After that it is £10 per agent per month plus VAT (or £100 a year; $13 in the United States and other dollar countries, €12 in the euro area), every feature included, with unlimited workspaces, tickets and customers.
+Sign up at [openhelpdesk.dev](https://openhelpdesk.dev) and try it free for 7 days with the Professional features open, no card required. The trial includes one workspace; more need a paid plan.
+
+After that you pay for each agent in each workspace (admins, supervisors and agents, the owner included; customers and contacts never count), plus VAT or sales tax where it applies:
+
+| | Monthly | Yearly (two months free) |
+|---|---|---|
+| Per agent, per workspace | £10 / $13 / €12 | £100 / $130 / €120 |
+| Professional, per workspace (optional) | + £15 / $20 / €18 | + £150 / $200 / €180 |
+
+Someone who works in three workspaces counts in each of the three, and every workspace has at least one agent. Professional is chosen workspace by workspace and does not depend on the number of agents. Example: 3 agents working in 2 workspaces, one of them Professional, is 6 × £10 + £15 = £75 a month. There is one invoice per account, and up to 50 agents per workspace (for more, talk to us).
+
+Standard includes tickets, teams, departments, organizations, projects, email to ticket and email rules, the portal, the knowledge base, canned responses, reports, notices, the audit log, export and import, and your name and logo. Professional adds a custom domain, your own colors and email templates, SLA targets, satisfaction surveys, custom fields, the API, webhooks and AI writing help.
+
+Serving several clients? Clients can be organizations inside one workspace, where agents are counted once however many clients there are. A workspace per client gives each its own portal, mailboxes and branding, and its agents are counted in each.
 
 ### Option 2: Self-Hosting
+
+Free and complete (AGPL-3.0): every feature, the ones the cloud sells as Professional too, with no levels and no limits. A managed installation is priced per installation.
 
 ```bash
 git clone https://github.com/Hyzokaaa/open-helpdesk.git
